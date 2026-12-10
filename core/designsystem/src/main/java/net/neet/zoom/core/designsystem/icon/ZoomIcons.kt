@@ -25,7 +25,7 @@ private fun icon(name: String, block: ImageVector.Builder.() -> Unit): ImageVect
 
 /**
  * 全套图标来自 [MingCute](https://www.mingcute.com/)（Apache-2.0，见 third_party/MingCute-LICENSE.txt），
- * 线性 2px 描边 / 填充成对，尾门是按同规格自绘的。路径编译期写死，启动时 [warm] 一次建好。
+ * 线性 2px 描边 / 填充成对，尾门图标采用 `cbi:tesla-trunk`（MIT）。路径编译期写死，启动时 [warm] 一次建好。
  * 路径一律白色，由 ColorFilter 着色。
  */
 object ZoomIcons {
@@ -545,39 +545,62 @@ object ZoomIcons {
 
     /** `zoom:trunk` */
     val Trunk: ImageVector = icon("zoom:trunk") {
-        path(stroke = Ink, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(8.5f, 7.5f)
-            horizontalLineToRelative(4.4f)
-            arcToRelative(2f, 2f, 0f, false, true, 1.6f, 0.8f)
-            lineToRelative(2.5f, 3.2f)
-            horizontalLineToRelative(1.8f)
-            arcToRelative(2.2f, 2.2f, 0f, false, true, 2.2f, 2.2f)
-            verticalLineToRelative(2.3f)
-            arcToRelative(1f, 1f, 0f, false, true, -1f, 1f)
-            horizontalLineToRelative(-1f)
-            moveTo(14f, 17f)
-            horizontalLineToRelative(-4f)
-            moveTo(5f, 17f)
-            horizontalLineToRelative(-0.8f)
-            arcToRelative(1.2f, 1.2f, 0f, false, true, -1.2f, -1.2f)
-            verticalLineToRelative(-2.8f)
-            arcToRelative(1.5f, 1.5f, 0f, false, true, 1.5f, -1.5f)
-            horizontalLineToRelative(0.6f)
-            moveTo(8.5f, 7.5f)
-            lineTo(5.2f, 3.6f)
-            moveTo(10.5f, 11.5f)
-            horizontalLineToRelative(6f)
-        }
-        path(stroke = Ink, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(5.5f, 17f)
-            arcToRelative(2f, 2f, 0f, true, false, 4f, 0f)
-            arcToRelative(2f, 2f, 0f, true, false, -4f, 0f)
-            close()
-        }
-        path(stroke = Ink, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            moveTo(14.5f, 17f)
-            arcToRelative(2f, 2f, 0f, true, false, 4f, 0f)
-            arcToRelative(2f, 2f, 0f, true, false, -4f, 0f)
+        path(fill = Ink) {
+            moveToRelative(21.548f, 13.358f)
+            lineToRelative(-0.248f, -0.473f)
+            lineToRelative(0.013f, -1.291f)
+            curveToRelative(0.005f, -0.206f, 0.27f, -0.022f, 0.339f, -0.215f)
+            lineToRelative(0.255f, -0.891f)
+            curveToRelative(0.34f, -0.635f, -0.577f, -1.621f, -0.912f, -1.557f)
+            lineToRelative(-3.267f, -0.687f)
+            arcToRelative(11.4f, 11.4f, 0f, false, true, -1.768f, -0.525f)
+            lineToRelative(-0.267f, -0.1f)
+            lineToRelative(2.293f, -2.324f)
+            arcToRelative(0.816f, 0.816f, 0f, false, true, 1.322f, 0.135f)
+            lineToRelative(0.307f, 0.377f)
+            arcToRelative(1.115f, 1.115f, 0f, false, false, 1.582f, 0.148f)
+            arcToRelative(0.87f, 0.87f, 0f, false, false, 0.078f, -1.254f)
+            lineToRelative(-1.424f, -1.343f)
+            arcToRelative(1.574f, 1.574f, 0f, false, false, -2.41f, 0f)
+            lineToRelative(-3.67f, 3.514f)
+            lineToRelative(-5.249f, -2.034f)
+            arcToRelative(5.9f, 5.9f, 0f, false, false, -2.139f, -0.4f)
+            horizontalLineTo(3.046f)
+            arcToRelative(1.046f, 1.046f, 0f, false, false, 0f, 2.092f)
+            horizontalLineTo(6.1f)
+            arcToRelative(5.4f, 5.4f, 0f, false, true, 1.932f, 0.365f)
+            lineToRelative(7.121f, 2.758f)
+            arcToRelative(13.5f, 13.5f, 0f, false, false, 2.035f, 0.608f)
+            lineToRelative(0.652f, 0.14f)
+            curveToRelative(0.7f, 0.152f, 1.844f, 0.126f, 1.5f, 0.759f)
+            lineToRelative(-0.229f, 0.436f)
+            lineToRelative(0.017f, 1.651f)
+            lineToRelative(0.566f, 0.993f)
+            arcToRelative(1.1f, 1.1f, 0f, false, true, 0.306f, 0.755f)
+            verticalLineToRelative(0.585f)
+            arcToRelative(1.08f, 1.08f, 0f, false, true, -1.08f, 1.08f)
+            horizontalLineToRelative(-1.152f)
+            curveToRelative(0.013f, -0.129f, 0.028f, -0.256f, 0.032f, -0.387f)
+            curveToRelative(0f, -0.045f, 0.007f, -0.088f, 0.007f, -0.132f)
+            arcToRelative(5.062f, 5.062f, 0f, true, false, -10.124f, 0f)
+            verticalLineToRelative(0.085f)
+            curveToRelative(0f, 0.147f, 0.017f, 0.29f, 0.032f, 0.434f)
+            horizontalLineTo(3.046f)
+            arcToRelative(1.047f, 1.047f, 0f, false, false, 0f, 2.093f)
+            horizontalLineToRelative(5.383f)
+            arcToRelative(5.027f, 5.027f, 0f, false, false, 8.633f, 0f)
+            horizontalLineToRelative(2.3f)
+            curveToRelative(1.509f, 0f, 2.613f, -0.681f, 2.613f, -2.189f)
+            lineTo(22f, 14.32f)
+            arcToRelative(1.8f, 1.8f, 0f, false, false, -0.452f, -0.962f)
+            moveTo(10.2f, 16.233f)
+            curveToRelative(0f, -0.032f, -0.01f, -0.063f, -0.01f, -0.1f)
+            arcToRelative(2.551f, 2.551f, 0f, true, true, 5.1f, 0f)
+            curveToRelative(0f, 0.041f, -0.01f, 0.079f, -0.012f, 0.12f)
+            arcToRelative(2.5f, 2.5f, 0f, false, true, -0.053f, 0.4f)
+            arcToRelative(2.55f, 2.55f, 0f, false, true, -1.386f, 1.773f)
+            arcToRelative(2.46f, 2.46f, 0f, false, true, -2.24f, -0.023f)
+            arcToRelative(2.57f, 2.57f, 0f, false, true, -1.4f, -2.173f)
             close()
         }
     }

@@ -3,10 +3,12 @@ package net.neet.zoom.core.auth
 import android.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -32,7 +34,9 @@ import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
@@ -292,29 +296,7 @@ class VdpMqttClient @Inject constructor(
 
         val clientId = "${session.iovUserId}_${store.deviceId()}_phoneCtrl"
         val userName = session.iovUserId
-        val connected = withContext(Dispatchers.IO) {
-            runCatching {
-                val c = MqttClient(conf.brokerUri, clientId, MemoryPersistence())
-                c.setCallback(callback)
-                val opts = MqttConnectOptions().apply {
-                    isCleanSession = false
-                    connectionTimeout = 10
-                    keepAliveInterval = 45
-                    isAutomaticReconnect = false
-                    this.userName = userName
-                    password = authToken.toCharArray()
-                }
-                c.connect(opts)
-                val topics = buildList {
-                    add(conf.loginSub)
-                    addAll(conf.propSubs)
-                    addAll(conf.cmdSubs)
-                }.distinct()
-                val qos = IntArray(topics.size) { 1 }
-                c.subscribe(topics.toTypedArray(), qos)
-                c
-            }
-        }
+        val connected = connectMqttCancellable(conf, clientId, userName, authToken)
         val client = connected.getOrElse { t ->
             Diag.w("mqtt", "connect failed ${t.javaClass.simpleName}: ${t.message}")
             return Outcome.Err("连接车联网通道失败")
@@ -351,10 +333,80 @@ class VdpMqttClient @Inject constructor(
         return Outcome.Ok(conf)
     }
 
+    /**
+     * Paho 同步 `connect()` / `subscribe()` 不响应协程取消；外部超时（如小组件快发）取消时，
+     * 必须立即强制断链并解除协程挂起，避免死攥着 `VdpMqttClient.lock` 和 `VehicleController.mutex`。
+     */
+    private suspend fun connectMqttCancellable(
+        conf: ConnConfig,
+        clientId: String,
+        userName: String,
+        authToken: String,
+    ): Result<MqttClient> = suspendCancellableCoroutine { cont ->
+        val holder = AtomicReference<MqttClient?>(null)
+        val executor = Executors.newSingleThreadExecutor()
+        val future = executor.submit {
+            val result = runCatching {
+                val c = MqttClient(conf.brokerUri, clientId, MemoryPersistence()).apply {
+                    timeToWait = 8_000L
+                }
+                holder.set(c)
+                if (!cont.isActive) {
+                    runCatching { c.close(true) }
+                    error("cancelled")
+                }
+                c.setCallback(callback)
+                val opts = MqttConnectOptions().apply {
+                    isCleanSession = false
+                    connectionTimeout = 8
+                    keepAliveInterval = 45
+                    isAutomaticReconnect = false
+                    this.userName = userName
+                    password = authToken.toCharArray()
+                }
+                c.connect(opts)
+                if (!cont.isActive) {
+                    runCatching { c.disconnectForcibly(0, 0, false) }
+                    runCatching { c.close(true) }
+                    error("cancelled")
+                }
+                val topics = buildList {
+                    add(conf.loginSub)
+                    addAll(conf.propSubs)
+                    addAll(conf.cmdSubs)
+                }.distinct()
+                val qos = IntArray(topics.size) { 1 }
+                c.subscribe(topics.toTypedArray(), qos)
+                c
+            }
+            if (cont.isActive) {
+                cont.resume(result)
+            } else {
+                result.getOrNull()?.let { c ->
+                    runCatching { c.disconnectForcibly(0, 0, false) }
+                    runCatching { c.close(true) }
+                }
+            }
+            executor.shutdown()
+        }
+        cont.invokeOnCancellation {
+            future.cancel(true)
+            val c = holder.get()
+            if (c != null) {
+                Thread {
+                    runCatching { c.disconnectForcibly(0, 0, false) }
+                    runCatching { c.close(true) }
+                }.start()
+            }
+            executor.shutdownNow()
+        }
+    }
+
     private suspend fun fetchConnConf(session: Session): Outcome<ConnConfig> {
         val now = System.currentTimeMillis()
+        val token = latestToken(session)
         val body = buildJsonObject {
-            put("token", session.token)
+            put("token", token)
             put("userId", session.iovUserId)
             put("deviceId", session.iovUserId)
             put("deviceType", 1)
@@ -365,7 +417,7 @@ class VdpMqttClient @Inject constructor(
         val r = iov.postJson(
             "/cm-apigw/vot-connect-conf-center/api/device/getConnConf",
             body,
-            headers = mapOf("X-VCS-User-Token" to session.token),
+            headers = mapOf("X-VCS-User-Token" to token),
         )
         val root = when (r) {
             is Outcome.Ok -> r.value
@@ -453,23 +505,28 @@ class VdpMqttClient @Inject constructor(
     }
 
     private suspend fun fetchAuthToken(session: Session): Outcome<String> {
+        val token = latestToken(session)
         val body = buildJsonObject {
-            put("token", session.token)
+            put("token", token)
             put("userId", session.iovUserId)
         }.toString()
         val r = iov.postJson(
             "/cm-apigw/vot-connect-auth-center/api/auth/getAuthTokenByUserId",
             body,
-            headers = mapOf("X-VCS-User-Token" to session.token),
+            headers = mapOf("X-VCS-User-Token" to token),
         )
         return when (r) {
             is Outcome.Ok -> {
-                val token = unwrapData(r.value).str("authToken", "token")
-                if (token.isBlank()) Outcome.Err("未获取到 MQTT 鉴权票") else Outcome.Ok(token)
+                val auth = unwrapData(r.value).str("authToken", "token")
+                if (auth.isBlank()) Outcome.Err("未获取到 MQTT 鉴权票") else Outcome.Ok(auth)
             }
             is Outcome.Err -> r
         }
     }
+
+    private fun latestToken(session: Session): String =
+        store.current()?.takeIf { it.carId == session.carId }?.token?.takeIf(String::isNotBlank)
+            ?: session.token
 
     private suspend fun publishLogin(client: MqttClient, userId: String, topic: String): Boolean {
         val now = System.currentTimeMillis()

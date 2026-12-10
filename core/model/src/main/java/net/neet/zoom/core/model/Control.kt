@@ -119,14 +119,39 @@ fun VehicleSnapshot.openAirArgs(extra: Map<String, String> = emptyMap()): Map<St
 private fun seatArg(p: Map<String, String>, official: String, short: String): Int? =
     (p[official] ?: p[short])?.toIntOrNull()
 
-/** 只回整度 + `0`。车况可能回 `LO` / `HI` / 带小数，一律就近取整到 18–32。 */
-fun splitAirTemperature(raw: String): Pair<String, String> {
+/**
+ * 归一化车况或用户输入里的空调温度到 18–32 整度；无效占位值返回 null。
+ *
+ * - 支持 `"24"` / `"24.0"` / `"24°"` / `"LO"` / `"HI"`；
+ * - 兼容部分 MQTT 通道按 0.1℃ 上报的 ×10 值（`175..325`，排除常见 CAN 无效哨兵 `255`）；
+ * - 保留负号后再做区间校验：`-40`、`0`、`63.5`、`255` 等无效占位值一律返回 null，
+ *   避免被 `.coerceIn(18, 32)` 误夹成 32°。
+ */
+fun normalizeAirTemperature(raw: String): Int? {
     val t = raw.trim().trimEnd('°').trim()
-    if (t.equals("LO", true)) return "18" to "0"
-    if (t.equals("HI", true)) return "32" to "0"
-    val n = t.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: return "24" to "0"
-    return Math.round(n).toInt().coerceIn(18, 32).toString() to "0"
+    if (t.isEmpty()) return null
+    if (t.equals("LO", true)) return 18
+    if (t.equals("HI", true)) return 32
+    val cleaned = buildString(t.length) {
+        t.forEach { ch ->
+            when {
+                ch.isDigit() || ch == '.' -> append(ch)
+                ch == '-' && isEmpty() -> append(ch)
+            }
+        }
+    }
+    val n = cleaned.toDoubleOrNull() ?: return null
+    val deg = when {
+        n in 17.5..32.5 -> n
+        n in 175.0..325.0 && n != 255.0 -> n / 10.0
+        else -> return null
+    }
+    return Math.round(deg).toInt().coerceIn(18, 32)
 }
+
+/** 只回整度 + `0`。车况回 `LO` / `HI` / 带小数 / ×10 均归一化到 18–32；无效占位值回落默认 24°。 */
+fun splitAirTemperature(raw: String): Pair<String, String> =
+    (normalizeAirTemperature(raw) ?: 24).toString() to "0"
 
 fun VehicleSnapshot.withWindowsClosed(): VehicleSnapshot = copy(
     diverWindow = IovSignals.Window.CLOSE,

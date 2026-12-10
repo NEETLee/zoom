@@ -84,7 +84,11 @@ interface BleKeyGateway {
     suspend fun connect(): Outcome<Unit>
     suspend fun probeNearby()
     fun disconnect()
-    suspend fun sendRke(cmd: ControlCmd): Result<Unit>
+    suspend fun sendRke(cmd: ControlCmd, scanTimeoutMs: Long = DEFAULT_SCAN_URGENT_MS): Result<Unit>
+
+    companion object {
+        const val DEFAULT_SCAN_URGENT_MS = 8_000L
+    }
 }
 
 /** BLE 32 位 RKE 控车码，与云端 cmd 字符串独立。 */
@@ -347,15 +351,15 @@ class AndroidBleKeyGateway @Inject constructor(
         remember(store.mac(sessions.current()?.carId.orEmpty()))
     }
 
-    override suspend fun sendRke(cmd: ControlCmd): Result<Unit> {
+    override suspend fun sendRke(cmd: ControlCmd, scanTimeoutMs: Long): Result<Unit> {
         val code = rkeCode(cmd)
             ?: return Result.failure(IllegalStateException("${cmd.label}没有对应的蓝牙指令"))
         if (store.offlineCount() <= 0) {
             return Result.failure(IllegalStateException("蓝牙钥匙超过离线使用次数，请将手机联网后再使用"))
         }
         return io.withLock {
-            Diag.i("ble", "rke ${cmd.cloud} start state=${_state.value} ready=${link.ready.value}")
-            val first = attemptRke(code)
+            Diag.i("ble", "rke ${cmd.cloud} start state=${_state.value} ready=${link.ready.value} scanTimeout=${scanTimeoutMs}ms")
+            val first = attemptRke(code, scanTimeoutMs)
             if (first.isSuccess) {
                 Diag.i("ble", "rke ${cmd.cloud} ok")
                 return@withLock first
@@ -367,7 +371,7 @@ class AndroidBleKeyGateway @Inject constructor(
                 // 刚鉴权完车端常忙着自己的迎宾逻辑，回 code=0，隔一会在同一条连接上补发即可。
                 Diag.w("ble", "rke ${cmd.cloud} rejected code=${rejected.code} resend=${REJECT_RESEND_MS}ms")
                 delay(REJECT_RESEND_MS)
-                val again = attemptRke(code)
+                val again = attemptRke(code, scanTimeoutMs)
                 if (again.isSuccess) Diag.i("ble", "rke ${cmd.cloud} ok after resend")
                 else Diag.w("ble", "rke ${cmd.cloud} resend-fail ${again.exceptionOrNull()?.message}")
                 return@withLock again
@@ -382,7 +386,7 @@ class AndroidBleKeyGateway @Inject constructor(
             dropLink()
             Diag.i("ble", "rke ${cmd.cloud} retry settle=${RECONNECT_SETTLE_MS}ms")
             delay(RECONNECT_SETTLE_MS)
-            val second = attemptRke(code)
+            val second = attemptRke(code, scanTimeoutMs)
             if (second.isFailure) {
                 Diag.w("ble", "rke ${cmd.cloud} retry-fail ${second.exceptionOrNull()?.message}")
                 dropLink()
@@ -393,8 +397,8 @@ class AndroidBleKeyGateway @Inject constructor(
         }
     }
 
-    private suspend fun attemptRke(code: Long): Result<Unit> {
-        ensureLinkedLocked(_keyMac.value, urgent = true)?.let {
+    private suspend fun attemptRke(code: Long, scanTimeoutMs: Long): Result<Unit> {
+        ensureLinkedLocked(_keyMac.value, urgent = true, scanTimeoutMs = scanTimeoutMs)?.let {
             return Result.failure(IllegalStateException(it))
         }
         return link.sendRke(code).onSuccess {
@@ -425,7 +429,11 @@ class AndroidBleKeyGateway @Inject constructor(
      * 已鉴权直接过。否则先扫描再握手。Nearby 也扫：刚掉线多半一下能扫到；
      * 人其实已经走远时，8 秒扫不到就该回落，别对空地址 connectGatt 干等 20 秒。
      */
-    private suspend fun ensureLinkedLocked(macHint: String, urgent: Boolean): String? {
+    private suspend fun ensureLinkedLocked(
+        macHint: String,
+        urgent: Boolean,
+        scanTimeoutMs: Long = if (urgent) SCAN_URGENT_MS else SCAN_BACKGROUND_MS,
+    ): String? {
         val mac = macHint.ifBlank {
             when (val d = downloadKey()) {
                 is Outcome.Ok -> d.value
@@ -436,12 +444,16 @@ class AndroidBleKeyGateway @Inject constructor(
             _state.value = BleLinkState.Connected
             return null
         }
-        scanForCar(mac, urgent)?.let { return it }
+        scanForCar(mac, urgent, scanTimeoutMs)?.let { return it }
         return handshake(mac)
     }
 
     /** 返回 null 表示已扫到并标成 Nearby，否则是失败原因。 */
-    private suspend fun scanForCar(mac: String, urgent: Boolean): String? {
+    private suspend fun scanForCar(
+        mac: String,
+        urgent: Boolean,
+        timeoutMs: Long = if (urgent) SCAN_URGENT_MS else SCAN_BACKGROUND_MS,
+    ): String? {
         val adapter = try {
             val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             manager?.adapter
@@ -467,7 +479,7 @@ class AndroidBleKeyGateway @Inject constructor(
         val found = scanMac(
             adapter.bluetoothLeScanner,
             mac,
-            timeoutMs = if (urgent) SCAN_URGENT_MS else SCAN_BACKGROUND_MS,
+            timeoutMs = timeoutMs,
             lowLatency = urgent,
         )
         if (!found) {

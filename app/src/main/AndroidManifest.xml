@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
@@ -92,6 +93,15 @@
         <receiver
             android:name=".widget.ZoomWidgetActionReceiver"
             android:exported="false" />
+
+        <!--
+          小组件短时前台服务：Android 15+ 与 HyperOS 会限制纯 BroadcastReceiver 的后台联网，
+          把控车/刷新请求放到 shortService 里执行完立刻退出，无需拉起 App 界面。
+        -->
+        <service
+            android:name=".widget.WidgetActionService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- 「添加到桌面」的成功回调，只收自己发的 PendingIntent。 -->
         <receiver

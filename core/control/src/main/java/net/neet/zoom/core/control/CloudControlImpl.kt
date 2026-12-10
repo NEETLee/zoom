@@ -80,9 +80,10 @@ class CloudControlImpl @Inject constructor(
         val spec = toMqttSpec(request)
             ?: return Outcome.Err("当前车型暂不支持此远程指令")
         onStage(HudStage.Auth)
+        val airTempNote = spec.params["airTemperature"]?.let { " airTemp=$it" }.orEmpty()
         Diag.i(
             "cloud",
-            "exec-mqtt ${request.cmd.cloud} -> ${spec.serviceCode}/${spec.commandCode} hasPin=${pin.length == 6} awaitAck=$awaitAck",
+            "exec-mqtt ${request.cmd.cloud} -> ${spec.serviceCode}/${spec.commandCode}$airTempNote hasPin=${pin.length == 6} awaitAck=$awaitAck",
         )
         if (spec.needPinCheck) {
             val checked = checkMqttPin(session, request.cmd.cloud, pin)
@@ -103,7 +104,7 @@ class CloudControlImpl @Inject constructor(
         val verifyCode = if (pin.length == 6) {
             val verify = client.postForm(
                 "/app-third/api/control/createPinVerifyCode",
-                mapOf("token" to session.token, "carId" to session.carId),
+                mapOf("token" to latestToken(session), "carId" to session.carId),
             )
             when (verify) {
                 is Outcome.Ok -> unwrapData(verify.value).str("pinVerifyCode", "verifyCode", "data")
@@ -115,7 +116,7 @@ class CloudControlImpl @Inject constructor(
         }
         val key = client.get(
             "/app-third/api/v2/security/key",
-            mapOf("token" to session.token, "carId" to session.carId, "mobile" to session.mobile),
+            mapOf("token" to latestToken(session), "carId" to session.carId, "mobile" to session.mobile),
         )
         val pub = when (key) {
             is Outcome.Ok -> unwrapData(key.value).str("publicKey", "pubKey", "data")
@@ -138,7 +139,7 @@ class CloudControlImpl @Inject constructor(
             mapOf(
                 "s" to encrypted,
                 "carId" to session.carId,
-                "token" to session.token,
+                "token" to latestToken(session),
                 "isNev" to "0",
             ),
         )
@@ -314,7 +315,7 @@ class CloudControlImpl @Inject constructor(
             val r = client.postForm(
                 "/app-third/api/code/sms",
                 mapOf(
-                    "token" to session.token,
+                    "token" to latestToken(session),
                     "carId" to session.carId,
                     "mobile" to session.mobile,
                 ),
@@ -330,7 +331,7 @@ class CloudControlImpl @Inject constructor(
         if (sms.length != 6) return Outcome.Err("请输入 6 位短信验证码")
         val key = client.get(
             "/app-third/api/v2/security/key",
-            mapOf("token" to session.token, "carId" to session.carId, "mobile" to session.mobile),
+            mapOf("token" to latestToken(session), "carId" to session.carId, "mobile" to session.mobile),
         )
         val pub = when (key) {
             is Outcome.Ok -> unwrapData(key.value).str("publicKey", "pubKey", "data")
@@ -344,7 +345,7 @@ class CloudControlImpl @Inject constructor(
             val r = client.postForm(
                 "/app-third/api/v4/control/auth",
                 mapOf(
-                    "token" to session.token,
+                    "token" to latestToken(session),
                     "carId" to session.carId,
                     "verifyCode" to sms,
                     "deviceId" to device,
@@ -360,7 +361,7 @@ class CloudControlImpl @Inject constructor(
     private suspend fun sendV4(session: Session, request: ControlRequest, pin: String): Outcome<String> {
         val verify = client.postForm(
             "/app-third/api/control/createPinVerifyCode",
-            mapOf("token" to session.token, "carId" to session.carId),
+            mapOf("token" to latestToken(session), "carId" to session.carId),
         )
         val verifyCode = when (verify) {
             is Outcome.Ok -> unwrapData(verify.value).str("pinVerifyCode", "verifyCode", "data")
@@ -369,7 +370,7 @@ class CloudControlImpl @Inject constructor(
         }
         val key = client.get(
             "/app-third/api/v2/security/key",
-            mapOf("token" to session.token, "carId" to session.carId, "mobile" to session.mobile),
+            mapOf("token" to latestToken(session), "carId" to session.carId, "mobile" to session.mobile),
         )
         val pub = when (key) {
             is Outcome.Ok -> unwrapData(key.value).str("publicKey", "pubKey", "data")
@@ -392,7 +393,7 @@ class CloudControlImpl @Inject constructor(
         val fields = linkedMapOf(
             "s" to encrypted,
             "carId" to session.carId,
-            "token" to session.token,
+            "token" to latestToken(session),
             // 网关要求固定传 "0"
             "isNev" to "0",
         )
@@ -410,7 +411,7 @@ class CloudControlImpl @Inject constructor(
             delay(800)
             val r = client.postForm(
                 "/app-third/api/control-result/get-control-result",
-                mapOf("token" to session.token, "carId" to session.carId, "id" to taskId),
+                mapOf("token" to latestToken(session), "carId" to session.carId, "id" to taskId),
             )
             val root = (r as? Outcome.Ok)?.value ?: return@repeat
             val data = unwrapDeep(root)
@@ -441,6 +442,11 @@ class CloudControlImpl @Inject constructor(
             else -> err
         }
     }
+
+    /** 前一步触发 `TokenRefreshInterceptor` 换票后，后续请求直接拿最新票，避免连续撞 `46000`。 */
+    private fun latestToken(session: Session): String =
+        store.current()?.takeIf { it.carId == session.carId }?.token?.takeIf(String::isNotBlank)
+            ?: session.token
 
     private fun taskIdOf(root: kotlinx.serialization.json.JsonObject): String {
         val data = unwrapData(root)

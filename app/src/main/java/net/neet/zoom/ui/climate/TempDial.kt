@@ -43,6 +43,7 @@ import net.neet.zoom.core.designsystem.icon.ZoomIcons
 import net.neet.zoom.core.designsystem.theme.ZoomDimens
 import net.neet.zoom.core.designsystem.theme.ZoomTheme
 import net.neet.zoom.core.designsystem.theme.ZoomType
+import net.neet.zoom.core.model.normalizeAirTemperature
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -59,13 +60,8 @@ internal const val AirTempStep = 1f
 
 internal fun snapAirTemp(raw: Float): Float = raw.roundToInt().toFloat().coerceIn(AirTempMin, AirTempMax)
 
-internal fun parseAirTemp(raw: String): Float {
-    val t = raw.trim().trimEnd('°').trim()
-    if (t.equals("LO", true)) return AirTempMin
-    if (t.equals("HI", true)) return AirTempMax
-    val n = t.filter { it.isDigit() || it == '.' }.toFloatOrNull()
-    return snapAirTemp(n ?: 24f)
-}
+internal fun parseAirTemp(raw: String): Float =
+    (normalizeAirTemperature(raw) ?: 24).toFloat()
 
 internal fun formatAirTemp(value: Float): String = snapAirTemp(value).roundToInt().toString()
 

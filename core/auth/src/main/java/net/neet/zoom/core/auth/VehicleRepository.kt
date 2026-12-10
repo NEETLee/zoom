@@ -21,6 +21,7 @@ import net.neet.zoom.core.model.TyreReading
 import net.neet.zoom.core.model.VehicleHealth
 import net.neet.zoom.core.model.VehicleSnapshot
 import net.neet.zoom.core.model.hmOf
+import net.neet.zoom.core.model.normalizeAirTemperature
 import net.neet.zoom.core.model.splitAirTemperature
 import net.neet.zoom.core.model.weeksLabel
 import net.neet.zoom.core.network.client.IovClient
@@ -223,6 +224,11 @@ class VehicleRepository @Inject constructor(
             if (!fromMqtt) d.deepDouble(key)
             else if (win == IovSignals.Window.OPEN) (d.deepDouble(key) / 100.0).coerceIn(0.0, 1.0)
             else 0.0
+        val rawAirTemp = d.deepStr("airConditioningSetTemperature", "airTemp")
+            .ifBlank { d.obj("air")?.str("temperature").orEmpty() }
+        if (rawAirTemp.isNotBlank() && normalizeAirTemperature(rawAirTemp) == null) {
+            Diag.w("car", "airTemp out-of-range raw=$rawAirTemp fromMqtt=$fromMqtt")
+        }
         return VehicleSnapshot(
             socDsp = soc,
             remainedPowerMile = remain,
@@ -245,8 +251,7 @@ class VehicleRepository @Inject constructor(
             energyTrunk = d.deepInt("energytrunk", "energyTrunk"),
             airStatus = airSts,
             airNestedStatus = d.obj("air")?.int("status") ?: 0,
-            airConditioningSetTemperature = d.deepStr("airConditioningSetTemperature", "airTemp")
-                .ifBlank { d.obj("air")?.str("temperature").orEmpty() },
+            airConditioningSetTemperature = rawAirTemp,
             vehicleTemperature = d.deepStr("vehicleTemperature", "insideTemp"),
             frontReqWindLevel = frontWind,
             powerStatusFeedBack = d.deepInt("powerStatusFeedBack", "BCM_PowerStatusFeedback"),
@@ -452,11 +457,14 @@ class VehicleRepository @Inject constructor(
         }
 
         val flatFaults = FAULT_GROUPS.mapNotNull { (label, keys) ->
+            if (!hasFuel && label == FAULT_ENGINE) return@mapNotNull null
             val count = d.deepStr(keys.first)
             if (count.isBlank()) null
             else HealthFault(label, count.toIntOrNull() ?: 0, d.deepStr(keys.second))
         }
-        val faults = flatFaults.ifEmpty { gbAlarm?.faults.orEmpty() }
+        val faults = flatFaults.ifEmpty {
+            gbAlarm?.faults.orEmpty().filter { hasFuel || it.label != FAULT_ENGINE }
+        }
 
         val tyres = TYRES.mapNotNull { (label, keys) ->
             val kpa = d.deepStr(keys.first)
@@ -537,7 +545,7 @@ class VehicleRepository @Inject constructor(
         val alarms = GB_ALARM_BITS.map { (bit, key, label) ->
             HealthFlag(label = label, key = key, raw = (bits ushr bit) and 1)
         }
-        val faultLabels = listOf("动力电池", "驱动电机", "发动机", "其他")
+        val faultLabels = listOf("动力电池", "驱动电机", FAULT_ENGINE, "其他")
         val faults = mutableListOf<HealthFault>()
         var pos = 5
         for (label in faultLabels) {
@@ -646,10 +654,12 @@ class VehicleRepository @Inject constructor(
             Triple(18, "vehiclePureDeviceTypeOvercharge", "储能装置过充报警"),
         )
 
+        const val FAULT_ENGINE = "发动机"
+
         val FAULT_GROUPS = listOf(
             "动力电池" to ("rechargeableStorageDevicesFaultCount" to "rechargeableStorageDevicesFaultCodes"),
             "驱动电机" to ("driveMotorFaultCount" to "driveMotorFaultCodes"),
-            "发动机" to ("engineFaultCount" to "engineFaultCodes"),
+            FAULT_ENGINE to ("engineFaultCount" to "engineFaultCodes"),
             "其他" to ("otherFaultCount" to "otherFaultCodes"),
         )
 

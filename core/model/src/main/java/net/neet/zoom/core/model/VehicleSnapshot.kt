@@ -155,12 +155,9 @@ data class VehicleSnapshot(
             frontReqWindLevel != 0 ||
             (powerStatusFeedBack in 2..3 && airConditioningHairRatings > 0)
 
-    /** 车况回的是 `24.0` 这类浮点串，本车只认整度，展示时去掉假小数。 */
+    /** 车况回的是 `24.0` 这类浮点串，本车只认整度，展示时去掉假小数；无效占位值返回空串。 */
     val airTempText: String
-        get() = splitAirTemperature(airConditioningSetTemperature)
-            .first
-            .takeIf { airConditioningSetTemperature.isNotBlank() }
-            .orEmpty()
+        get() = normalizeAirTemperature(airConditioningSetTemperature)?.toString().orEmpty()
 
     val hasFix: Boolean get() = lat != 0.0 && lng != 0.0
 

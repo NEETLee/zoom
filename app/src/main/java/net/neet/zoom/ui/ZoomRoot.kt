@@ -214,7 +214,7 @@ fun ZoomRoot(
                     if (event == Lifecycle.Event.ON_START) {
                         Diag.i("app", "foreground")
                         appVm.onForeground()
-                        if (bleReady()) appVm.pokeDigitalKey()
+                        if (bleReady()) appVm.startDigitalKey()
                         appVm.pokeSign()
                         appVm.pokeMemberDay()
                     } else if (event == Lifecycle.Event.ON_STOP) {

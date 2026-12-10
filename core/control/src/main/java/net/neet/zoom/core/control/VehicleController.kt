@@ -155,18 +155,24 @@ class VehicleController @Inject constructor(
 
     /**
      * 给桌面小组件用的快速通道：近车优先走 BLE 数字钥匙（免 PIN、秒回），
-     * 不可用或超时再回落云端快发（不等长轮询，防止 BroadcastReceiver 超时），
+     * 附近扫不到（[bleScanTimeoutMs]）或握手超时立刻回落云端快发（不等车端长轮询），
      * 并把真实结果（含需要 PIN / 短信验证 / 网关忙）返回给小组件做提示或跳转。
      */
     suspend fun submitQuick(
         request: ControlRequest,
-        bleTimeoutMs: Long = 4_500,
-        cloudTimeoutMs: Long = 6_000,
+        bleTimeoutMs: Long = 6_000,
+        bleScanTimeoutMs: Long = 2_500,
+        cloudTimeoutMs: Long = 15_000,
     ): Outcome<ControlChannel> = mutex.withLock {
         val session = sessions.current() ?: return Outcome.Err("未登录")
         if (ble.canHandle(request.cmd)) {
-            net.neet.zoom.core.common.Diag.i("ctl", "quick ble ${request.cmd.cloud}")
-            val bleOut = withTimeoutOrNull(bleTimeoutMs) { ble.sendRke(request.cmd) }
+            net.neet.zoom.core.common.Diag.i(
+                "ctl",
+                "quick ble ${request.cmd.cloud} rke=${ble.rkeReady.value} state=${ble.state.value}",
+            )
+            val bleOut = withTimeoutOrNull(bleTimeoutMs) {
+                ble.sendRke(request.cmd, scanTimeoutMs = bleScanTimeoutMs)
+            }
             if (bleOut?.isSuccess == true) {
                 net.neet.zoom.core.common.Diag.i("ctl", "quick ble ok ${request.cmd.cloud}")
                 return Outcome.Ok(ControlChannel.Ble)
@@ -179,6 +185,7 @@ class VehicleController @Inject constructor(
         when (out) {
             is Outcome.Ok -> {
                 gatewayBusyUntil = System.currentTimeMillis() + SILENT_BUSY_MS
+                ble.markOnline()
                 net.neet.zoom.core.common.Diag.i("ctl", "quick cloud ok ${request.cmd.cloud}")
                 Outcome.Ok(ControlChannel.Cloud)
             }

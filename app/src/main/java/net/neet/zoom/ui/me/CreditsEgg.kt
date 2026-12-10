@@ -61,11 +61,14 @@ import net.neet.zoom.core.designsystem.component.zoomPress
 import net.neet.zoom.core.designsystem.theme.ZoomDimens
 import net.neet.zoom.core.designsystem.theme.ZoomTheme
 import net.neet.zoom.core.designsystem.theme.ZoomType
+import net.neet.zoom.core.designsystem.theme.num
 
 private val WING_STAGE_BG = Color(0xFF0A0B0F)
 private val WING_GLOW = Color(0xFFF3F6FF)
 private const val EGG_TAPS = 5
 private const val EGG_WINDOW_MS = 1_500L
+private const val AUTHOR_DISPLAY = "@neet"
+private const val LICENSE_DISPLAY = "GPL-3.0 开源协议"
 private const val REPO_DISPLAY = "github.com/NEETLee/zoom"
 private const val REPO_URL = "https://github.com/NEETLee/zoom"
 
@@ -90,20 +93,15 @@ internal fun CreditsFooter() {
     }
 
     val left = EGG_TAPS - taps
-    val label = when {
-        taps >= 3 && left > 0 -> "再点 $left 下"
-        else -> "zoom v${BuildConfig.VERSION_NAME}"
-    }
+    val showingHint = taps >= 3 && left > 0
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 22.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(top = 18.dp, bottom = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BasicText(
-            text = label,
+        Row(
             modifier = Modifier
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -121,32 +119,69 @@ internal fun CreditsFooter() {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            maxLines = 1,
-            style = ZoomType.caption.copy(
-                color = if (taps >= 3) c.ink else c.text3,
-            ),
-        )
-        BasicText(
-            text = "·",
-            modifier = Modifier.padding(horizontal = 4.dp),
-            style = ZoomType.caption.copy(color = c.text3.copy(alpha = 0.6f)),
-        )
-        BasicText(
-            text = REPO_DISPLAY,
-            modifier = Modifier
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    runCatching { uriHandler.openUri(REPO_URL) }
-                }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            maxLines = 1,
-            style = ZoomType.caption.copy(
-                color = c.text3,
-            ),
-        )
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showingHint) {
+                BasicText(
+                    text = "再点 $left 下",
+                    maxLines = 1,
+                    style = ZoomType.footnote.copy(
+                        color = c.ink,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+            } else {
+                BasicText(
+                    text = "zoom",
+                    modifier = Modifier.alignByBaseline(),
+                    maxLines = 1,
+                    style = ZoomType.footnote.copy(
+                        color = c.text2,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                    ),
+                )
+                BasicText(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    modifier = Modifier.alignByBaseline(),
+                    maxLines = 1,
+                    style = ZoomType.caption.num().copy(color = c.text3),
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            BasicText(
+                text = AUTHOR_DISPLAY,
+                modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                maxLines = 1,
+                style = ZoomType.caption.copy(color = c.text3),
+            )
+            BasicText(
+                text = "·",
+                modifier = Modifier.padding(horizontal = 6.dp),
+                style = ZoomType.caption.copy(color = c.text3.copy(alpha = 0.5f)),
+            )
+            BasicText(
+                text = LICENSE_DISPLAY,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        // 连点版本号彩蛋期间屏蔽下方跳转，避免手指滑偏误打开浏览器。
+                        if (taps == 0) runCatching { uriHandler.openUri(REPO_URL) }
+                    }
+                    .padding(top = 4.dp, bottom = 4.dp, end = 6.dp),
+                maxLines = 1,
+                style = ZoomType.caption.copy(color = c.text3),
+            )
+        }
     }
 
     if (open) {

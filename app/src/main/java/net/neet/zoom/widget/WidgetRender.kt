@@ -169,6 +169,7 @@ private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getAc
 private fun widgetBroadcast(context: Context, wide: Boolean, action: String, cmd: ControlCmd?): PendingIntent {
     val intent = Intent(context, ZoomWidgetActionReceiver::class.java)
         .setAction(action)
+        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         .putExtra(ZoomWidgetActionReceiver.EXTRA_WIDE, wide)
     cmd?.let { intent.putExtra(ZoomWidgetActionReceiver.EXTRA_CMD, it.name) }
     return PendingIntent.getBroadcast(

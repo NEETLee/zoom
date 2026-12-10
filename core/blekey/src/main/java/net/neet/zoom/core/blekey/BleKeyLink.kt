@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import net.neet.zoom.core.common.Diag
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -121,8 +122,15 @@ class BleKeyLink @Inject constructor(
         }
         gatt = created
         Diag.i(TAG, "connect#$attempt issued gatt=${gattId(created)}")
-        val result = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { gate.await() }
-        authGate = null
+        val result = try {
+            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { gate.await() }
+        } catch (e: CancellationException) {
+            if (authGate === gate) authGate = null
+            Diag.w(TAG, "connect#$attempt cancelled elapsed=${elapsed(startedAt)}ms")
+            close("connect-cancelled")
+            throw e
+        }
+        if (authGate === gate) authGate = null
         if (result == null) {
             Diag.w(TAG, "connect#$attempt timeout elapsed=${elapsed(startedAt)}ms")
             close("connect-timeout")
@@ -155,8 +163,11 @@ class BleKeyLink @Inject constructor(
             val gate = CompletableDeferred<Int>()
             rkeGate = gate
             enqueue(s.rkeWrites(code))
-            val result = withTimeoutOrNull(RKE_TIMEOUT_MS) { gate.await() }
-            rkeGate = null
+            val result = try {
+                withTimeoutOrNull(RKE_TIMEOUT_MS) { gate.await() }
+            } finally {
+                if (rkeGate === gate) rkeGate = null
+            }
             when (result) {
                 DkAuthSession.RKE_OK -> return Result.success(Unit)
                 null -> Unit // 超时，进入下一次补发

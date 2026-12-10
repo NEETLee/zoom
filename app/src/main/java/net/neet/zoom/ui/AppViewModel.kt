@@ -367,7 +367,12 @@ class AppViewModel @Inject constructor(
 
     fun onForeground() = sync.onForeground()
 
-    fun onBackground() = sync.onBackground()
+    fun onBackground() {
+        sync.onBackground()
+        // 退后台停掉 20s 定时探车，防止系统冻结进程时把 BleKeyGateway.io 锁卡在扫描里、
+        // 阻塞后续从桌面小组件发起的蓝牙控车；保留已建立的 GATT 链路不断开。
+        pauseDigitalKey()
+    }
 
     /**
      * 首页锁钮按「显示态」取反。显示态不可信时（刚回前台、车况还是开车路上那份）
@@ -441,6 +446,11 @@ class AppViewModel @Inject constructor(
         val offer = _state.value.memberDayOffer ?: return
         memberDay.dismissOffer(offer)
         _state.update { it.copy(memberDayOffer = null) }
+    }
+
+    fun pauseDigitalKey() {
+        bleJob?.cancel()
+        bleJob = null
     }
 
     fun stopDigitalKey() {
